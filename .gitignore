@@ -22,11 +22,17 @@ htmlcov/
 dist/
 dist-ssr/
 build/
+.next/
 *.egg-info/
 
-# Local Environment Variables & Secrets
+# Local environment and secrets
+.env
 .env.local
 .env.*.local
+
+# Local database, mail outbox, and instance files
+backend/var/
+backend/instance/
 
 # Logs
 npm-debug.log*
