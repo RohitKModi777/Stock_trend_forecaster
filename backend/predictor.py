@@ -8,7 +8,7 @@ from datetime import datetime, timedelta
 import numpy as np
 import pandas as pd
 from data_loader import fetch_stock_data, get_stock_summary, get_asset_profile
-from model_selector import compute_all_predictions
+from model_selector import compute_all_predictions, compute_multi_day_predictions
 
 
 def generate_market_drivers(ticker: str, pct_change: float) -> list:
@@ -131,18 +131,21 @@ def build_forecast_history_table_data(df: pd.DataFrame, currency: str, count: in
     return rows[:count]
 
 
-def predict_stock(ticker: str = "AAPL") -> dict:
+def predict_stock(ticker: str = "AAPL", days: int = 1) -> dict:
     """
-    Main entry point for GET /predict?ticker={ticker}.
-    Aggregates multi-model predictions, uncertainty corridors, audit logs, and factor attribution.
+    Main entry point for GET /predict?ticker={ticker}&days={days}.
+    Aggregates multi-model predictions, multi-session trajectories, uncertainty corridors,
+    audit logs, and factor attribution.
     """
     ticker_clean = ticker.strip().upper()
+    days = max(1, min(int(days), 30))
     df = fetch_stock_data(ticker_clean, period="1y")
     profile = get_asset_profile(ticker_clean)
     currency = profile['currency']
 
     # Execute models
     pred_results = compute_all_predictions(df, ticker=ticker_clean)
+    multi_day = compute_multi_day_predictions(df, ticker=ticker_clean, days=days, base_predictions=pred_results)
     market_drivers = generate_market_drivers(ticker_clean, pred_results['predicted_change_percent'])
     audit_logs = build_audit_history_logs(df, currency=currency, count=6)
 
@@ -150,8 +153,42 @@ def predict_stock(ticker: str = "AAPL") -> dict:
     pred_results['currency'] = currency
     pred_results['exchange'] = profile['exchange']
     pred_results['full_name'] = profile['fullName']
+    pred_results['days'] = days
+    pred_results['multi_day_forecast'] = multi_day
+
+    last = df.index[-1]
+    day_target = multi_day[-1] if multi_day else None
+
+    if days > 1 and day_target:
+        # Reflect chosen future horizon in headline values
+        pred_results['target_session'] = day_target['date']
+        pred_results['target_display_date'] = day_target['display_date']
+        pred_results['target_forecast'] = day_target['predicted_close']
+        pred_results['predicted_change'] = day_target['predicted_change']
+        pred_results['predicted_change_percent'] = day_target['predicted_change_percent']
+        pred_results['direction'] = day_target['direction']
+        pred_results['corridor_1sigma'] = day_target['corridor_1sigma']
+        pred_results['corridor_2sigma'] = day_target['corridor_2sigma']
+        pred_results['volatility_sigma'] = day_target['volatility_sigma']
+    else:
+        target = last + pd.tseries.offsets.BDay(1)
+        pred_results['target_session'] = target.strftime('%Y-%m-%d') if hasattr(target, 'strftime') else str(target)[:10]
+        pred_results['target_display_date'] = target.strftime('%d %b') if hasattr(target, 'strftime') else str(target)[:10]
+        pred_results['target_forecast'] = pred_results['predictions']['ensemble']
+
     pred_results['market_drivers'] = market_drivers
+    pred_results['market_drivers_kind'] = 'directional_template'
+    pred_results['market_drivers_note'] = (
+        'These notes follow the sign of the blend. They are not measured from order-flow or macro feeds.'
+    )
     pred_results['history_logs'] = audit_logs
+    pred_results['history_logs_kind'] = 'reconstructed_illustration'
+    pred_results['data_source'] = df.attrs.get('data_source', 'unknown')
+    pred_results['confidence_basis'] = 'heuristic'
+    pred_results['confidence_note'] = (
+        'This reading is a heuristic around the blend. It is not a calibrated probability.'
+    )
+    pred_results['as_of'] = last.strftime('%Y-%m-%d') if hasattr(last, 'strftime') else str(last)[:10]
 
     return pred_results
 
@@ -170,9 +207,10 @@ def get_history(ticker: str = "AAPL") -> dict:
 
     # Also build raw historical prices for charting
     raw_series = []
-    for dt, row in df.tail(30).iterrows():
+    for dt, row in df.tail(90).iterrows():
         raw_series.append({
             'date': dt.strftime('%b %d') if hasattr(dt, 'strftime') else str(dt)[:10],
+            'iso': dt.strftime('%Y-%m-%d') if hasattr(dt, 'strftime') else str(dt)[:10],
             'close': round(float(row['Close']), 2),
             'open': round(float(row['Open']), 2),
             'high': round(float(row['High']), 2),
@@ -184,7 +222,13 @@ def get_history(ticker: str = "AAPL") -> dict:
         'ticker': ticker_clean,
         'currency': currency,
         'history': table_rows,
-        'raw_history': raw_series
+        'raw_history': raw_series,
+        'data_source': df.attrs.get('data_source', 'unknown'),
+        'history_kind': 'reconstructed_illustration',
+        'history_note': (
+            'These comparisons are rebuilt from prices that had already settled. '
+            'They are not archived model forecasts and are not an accuracy score.'
+        )
     }
 
 
