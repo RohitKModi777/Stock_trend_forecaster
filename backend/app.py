@@ -44,12 +44,18 @@ def create_app():
     default_db = Path(__file__).resolve().parent / "var" / "stocktrend.db"
     default_db.parent.mkdir(exist_ok=True)
     database_url = os.environ.get("DATABASE_URL", f"sqlite:///{default_db.as_posix()}")
+    if database_url.startswith("postgres://"):
+        database_url = "postgresql://" + database_url[len("postgres://"):]
     if database_url.startswith("sqlite:///") and not database_url.startswith("sqlite:////"):
         raw_db_path = database_url[len("sqlite:///"):]
         if not (len(raw_db_path) > 2 and raw_db_path[1] == ":"):
             resolved_db = (Path(__file__).resolve().parent / raw_db_path).resolve()
             resolved_db.parent.mkdir(parents=True, exist_ok=True)
             database_url = f"sqlite:///{resolved_db.as_posix()}"
+    is_render = os.environ.get("RENDER", "").lower() in {"1", "true", "yes"}
+    is_prod = env == "production" or is_render
+    default_frontend = "https://stock-trend-forecaster-nine.vercel.app" if is_prod else "http://localhost:3000"
+    default_cors = "https://stock-trend-forecaster-nine.vercel.app,http://localhost:3000" if is_prod else "http://localhost:3000"
     brevo_key = os.environ.get("BREVO_API_KEY", "").strip()
     resend_key = os.environ.get("RESEND_API_KEY", "").strip()
     apps_script_url = os.environ.get("APPS_SCRIPT_MAIL_URL", "").strip()
@@ -64,9 +70,9 @@ def create_app():
         SECRET_KEY=secret,
         SQLALCHEMY_DATABASE_URI=database_url,
         SQLALCHEMY_TRACK_MODIFICATIONS=False,
-        FRONTEND_URL=os.environ.get("FRONTEND_URL", "http://localhost:3000"),
-        COOKIE_SECURE=os.environ.get("COOKIE_SECURE", "1" if env == "production" else "0") == "1",
-        TRUST_PROXY=os.environ.get("TRUST_PROXY", "0") == "1",
+        FRONTEND_URL=os.environ.get("FRONTEND_URL") or default_frontend,
+        COOKIE_SECURE=os.environ.get("COOKIE_SECURE", "1" if is_prod else "0") == "1",
+        TRUST_PROXY=os.environ.get("TRUST_PROXY", "1" if is_prod else "0") == "1",
         MAIL_BACKEND=os.environ.get("MAIL_BACKEND") or default_mail_backend,
         MAIL_FROM=os.environ.get("MAIL_FROM", "StockTrend <noreply@localhost>"),
         MAIL_OUTBOX_DIR=os.environ.get("MAIL_OUTBOX_DIR", str(Path(__file__).resolve().parent / "var" / "outbox")),
@@ -80,7 +86,7 @@ def create_app():
         SMTP_USE_TLS=os.environ.get("SMTP_USE_TLS", "1") == "1",
         TESTING=env == "test",
     )
-    origins = [item.strip() for item in os.environ.get("CORS_ORIGINS", "http://localhost:3000").split(",") if item.strip()]
+    origins = [item.strip() for item in os.environ.get("CORS_ORIGINS", default_cors).split(",") if item.strip()]
     CORS(app, resources={r"/*": {"origins": origins}}, supports_credentials=True)
     db.init_app(app)
     app.register_blueprint(auth_bp, url_prefix="/api/auth")
