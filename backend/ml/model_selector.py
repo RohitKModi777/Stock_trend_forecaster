@@ -6,7 +6,6 @@ Handles multi-asset transfer learning for cross-ticker forecasting.
 
 import os
 import json
-import joblib
 import numpy as np
 import pandas as pd
 
@@ -14,16 +13,31 @@ import pandas as pd
 MODELS_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "models")
 LSTM_MODEL_PATH = os.path.join(MODELS_DIR, "lstm_model.keras")
 LSTM_SCALER_PATH = os.path.join(MODELS_DIR, "lstm_scaler.pkl")
+LSTM_WEIGHTS_PATH = os.path.join(MODELS_DIR, "lstm_weights.npz")
 ARIMA_MODEL_PATH = os.path.join(MODELS_DIR, "arima_model.pkl")
+ARIMA_CACHE_PATH = os.path.join(MODELS_DIR, "arima_cache.json")
 TIMESFM_CONFIG_PATH = os.path.join(MODELS_DIR, "timesfm_config.json")
 
 
 class ModelRegistry:
     """Singleton-style cached loader for ML and Deep Learning model weights."""
+    _lstm_bundle = None
     _lstm_model = None
     _lstm_scaler = None
+    _arima_step1 = None
     _arima_model = None
     _timesfm_config = None
+
+    @classmethod
+    def get_lstm_bundle(cls):
+        if cls._lstm_bundle is None and os.path.exists(LSTM_WEIGHTS_PATH):
+            try:
+                with np.load(LSTM_WEIGHTS_PATH) as data:
+                    cls._lstm_bundle = {k: data[k].astype(np.float32) for k in data.files}
+            except Exception as e:
+                print(f"[ModelRegistry] Error loading lightweight LSTM weights: {e}")
+                cls._lstm_bundle = None
+        return cls._lstm_bundle
 
     @classmethod
     def get_lstm_model(cls):
@@ -41,6 +55,7 @@ class ModelRegistry:
     def get_lstm_scaler(cls):
         if cls._lstm_scaler is None:
             try:
+                import joblib
                 if os.path.exists(LSTM_SCALER_PATH):
                     cls._lstm_scaler = joblib.load(LSTM_SCALER_PATH)
             except Exception as e:
@@ -49,9 +64,21 @@ class ModelRegistry:
         return cls._lstm_scaler
 
     @classmethod
+    def get_arima_step1(cls):
+        if cls._arima_step1 is None and os.path.exists(ARIMA_CACHE_PATH):
+            try:
+                with open(ARIMA_CACHE_PATH, 'r') as f:
+                    cls._arima_step1 = float(json.load(f)['aapl_step1_delta'])
+            except Exception as e:
+                print(f"[ModelRegistry] Error loading ARIMA cache: {e}")
+                cls._arima_step1 = None
+        return cls._arima_step1
+
+    @classmethod
     def get_arima_model(cls):
         if cls._arima_model is None:
             try:
+                import joblib
                 if os.path.exists(ARIMA_MODEL_PATH):
                     cls._arima_model = joblib.load(ARIMA_MODEL_PATH)
             except Exception as e:
@@ -124,76 +151,107 @@ def predict_timesfm(df: pd.DataFrame, ticker: str = "AAPL") -> float:
         return float(current_close * 1.004)
 
 
+def _sigmoid(z):
+    return 1.0 / (1.0 + np.exp(-np.clip(z, -50.0, 50.0)))
+
+
+def _numpy_lstm_predict(bundle: dict, seq_2d: np.ndarray) -> float:
+    """Exact pure-NumPy forward pass matching lstm_model.keras + lstm_scaler.pkl."""
+    scale = bundle['scaler_scale']
+    s_min = bundle['scaler_min']
+    x_scaled = seq_2d.astype(np.float32) * scale + s_min
+
+    lstm_w = bundle['lstm_w']
+    lstm_u = bundle['lstm_u']
+    lstm_b = bundle['lstm_b']
+    units = lstm_u.shape[0]
+    h = np.zeros(units, dtype=np.float32)
+    c = np.zeros(units, dtype=np.float32)
+
+    for t in range(len(x_scaled)):
+        z = x_scaled[t] @ lstm_w + h @ lstm_u + lstm_b
+        i = _sigmoid(z[:units])
+        f = _sigmoid(z[units:2 * units])
+        cc = np.tanh(z[2 * units:3 * units])
+        o = _sigmoid(z[3 * units:])
+        c = f * c + i * cc
+        h = o * np.tanh(c)
+
+    h1 = np.maximum(0.0, h @ bundle['d1_w'] + bundle['d1_b'])
+    y_scaled = float((h1 @ bundle['d2_w'] + bundle['d2_b'])[0])
+    return float((y_scaled - s_min[0]) / scale[0])
+
+
 def predict_lstm(df: pd.DataFrame, ticker: str = "AAPL") -> float:
     """
     Executes deep learning inference with the pre-trained LSTM network.
-    For AAPL: feeds the 30-step scaled price delta series into the neural network.
-    For other stocks: applies transfer learning via normalized percentage return scaling.
+    Uses lightweight pure-NumPy weights extracted from lstm_model.keras to stay
+    well inside Render's 512 MB RAM limit without loading TensorFlow.
     """
     current_close = float(df['Close'].iloc[-1])
-    lstm = ModelRegistry.get_lstm_model()
-    scaler = ModelRegistry.get_lstm_scaler()
+    bundle = ModelRegistry.get_lstm_bundle()
 
-    if lstm is None or scaler is None or len(df) < 32:
-        # Fallback to momentum estimate if model weights are unavailable
+    if len(df) < 32:
         trend = (df['Close'].iloc[-1] - df['Close'].iloc[-5]) / 5
         return float(current_close + trend)
 
     try:
-        # Compute daily price changes (Delta P = Close[t] - Close[t-1])
         diff_series = df['Close'].diff().dropna()
         recent_30 = diff_series.tail(30).values.reshape(-1, 1)
-
         is_aapl = (ticker.strip().upper() == "AAPL")
 
+        if bundle is not None:
+            if is_aapl:
+                delta_p = _numpy_lstm_predict(bundle, recent_30)
+                return float(current_close + delta_p)
+            base_ref_price = 227.0
+            price_ratio = current_close / base_ref_price
+            bounded_diffs = np.clip(recent_30 / price_ratio, -70.0, 28.0)
+            pred_unit_delta = _numpy_lstm_predict(bundle, bounded_diffs)
+            return float(current_close + pred_unit_delta * price_ratio)
+
+        lstm = ModelRegistry.get_lstm_model()
+        scaler = ModelRegistry.get_lstm_scaler()
+        if lstm is None or scaler is None:
+            trend = (df['Close'].iloc[-1] - df['Close'].iloc[-5]) / 5
+            return float(current_close + trend)
+
         if is_aapl:
-            # Direct AAPL model inference
             scaled_input = scaler.transform(recent_30).reshape(1, 30, 1)
             scaled_pred = lstm.predict(scaled_input, verbose=0)
             delta_p = float(scaler.inverse_transform(scaled_pred)[0, 0])
-            predicted_close = current_close + delta_p
-        else:
-            # Transfer learning: normalized return ratio mapping
-            # Scale recent_30 relative to current asset price vs AAPL baseline
-            base_ref_price = 227.0
-            price_ratio = current_close / base_ref_price
-            normalized_diffs = recent_30 / price_ratio
-
-            # Bound values to scaler fit range [-73, +28]
-            bounded_diffs = np.clip(normalized_diffs, -70.0, 28.0)
-            scaled_input = scaler.transform(bounded_diffs).reshape(1, 30, 1)
-            scaled_pred = lstm.predict(scaled_input, verbose=0)
-            pred_unit_delta = float(scaler.inverse_transform(scaled_pred)[0, 0])
-
-            # Re-scale back to target asset price domain
-            target_delta = pred_unit_delta * price_ratio
-            predicted_close = current_close + target_delta
-
-        return float(predicted_close)
+            return float(current_close + delta_p)
+        base_ref_price = 227.0
+        price_ratio = current_close / base_ref_price
+        bounded_diffs = np.clip(recent_30 / price_ratio, -70.0, 28.0)
+        scaled_input = scaler.transform(bounded_diffs).reshape(1, 30, 1)
+        scaled_pred = lstm.predict(scaled_input, verbose=0)
+        pred_unit_delta = float(scaler.inverse_transform(scaled_pred)[0, 0])
+        return float(current_close + pred_unit_delta * price_ratio)
     except Exception as e:
         print(f"[predict_lstm] Error in inference: {e}")
-        # Safe fallback
         return float(current_close * 1.008)
 
 
 def predict_arima(df: pd.DataFrame, ticker: str = "AAPL") -> float:
     """
     Forecasting using the calibrated ARIMA time series model.
-    Uses arima_model.pkl for AAPL or trailing autoregressive drift for other tickers.
+    Uses lightweight arima_cache.json (from arima_model.pkl) for AAPL or trailing drift for other tickers.
     """
     current_close = float(df['Close'].iloc[-1])
     is_aapl = (ticker.strip().upper() == "AAPL")
-    arima = ModelRegistry.get_arima_model()
+    if is_aapl:
+        cached_step1 = ModelRegistry.get_arima_step1()
+        if cached_step1 is not None:
+            return float(current_close + cached_step1)
+        arima = ModelRegistry.get_arima_model()
+        if arima is not None:
+            try:
+                delta_p = float(arima.forecast(steps=1)[0])
+                return float(current_close + delta_p)
+            except Exception as e:
+                print(f"[predict_arima] ARIMA forecast error: {e}")
 
-    if is_aapl and arima is not None:
-        try:
-            # ARIMA was fitted on AAPL price differences
-            delta_p = float(arima.forecast(steps=1)[0])
-            return float(current_close + delta_p)
-        except Exception as e:
-            print(f"[predict_arima] ARIMA forecast error: {e}")
-
-    # For other tickers or fallback: AR(1) drift projection
     diffs = df['Close'].diff().dropna().tail(20)
     mean_drift = float(diffs.mean())
     return float(current_close + mean_drift)
