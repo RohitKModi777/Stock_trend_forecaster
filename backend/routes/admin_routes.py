@@ -1,8 +1,7 @@
 from flask import Blueprint, jsonify, request
 
-from extensions import db
-from models import User, utcnow
-from security import public_user, require_user
+from services.models import User, db, utcnow
+from services.security import public_user, require_user, revoke_all_sessions
 
 admin_bp = Blueprint("admin", __name__)
 
@@ -62,7 +61,6 @@ def set_active(user_id: int):
     user.is_active = bool(body.get("is_active"))
     user.updated_at = utcnow()
     if not user.is_active:
-        from security import revoke_all_sessions
         revoke_all_sessions(user.id)
     db.session.commit()
     return jsonify({"ok": True, "user": public_user(user)})

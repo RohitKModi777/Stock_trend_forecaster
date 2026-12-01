@@ -5,9 +5,8 @@ Every forecast run is stored in both stores when both are available.
 
 from flask import current_app
 
-from extensions import db
-from models import ForecastRecord
-from security import optional_user
+from services.models import ForecastRecord, db
+from services.security import optional_user
 
 
 def save_forecast(payload: dict):
@@ -35,7 +34,7 @@ def save_forecast(payload: dict):
 
     # ── 2. Write to MongoDB (if configured) ──────────────────────
     try:
-        from mongo_db import save_forecast_mongo
+        from services.mongo_db import save_forecast_mongo
         save_forecast_mongo(payload, user_id=user_id)
     except Exception as exc:
         current_app.logger.debug("MongoDB forecast write skipped: %s", exc)

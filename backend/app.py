@@ -11,13 +11,13 @@ from pathlib import Path
 from flask import Flask, jsonify, request
 from flask_cors import CORS
 
-from account_routes import account_bp
-from admin_routes import admin_bp
-from auth_routes import auth_bp
-from data_loader import ASSET_PROFILES
-from extensions import db
-from forecast_log import save_forecast_quietly
-from predictor import get_history, get_summary, predict_stock
+from ml.data_loader import ASSET_PROFILES
+from ml.predictor import get_history, get_summary, predict_stock
+from routes.account_routes import account_bp
+from routes.admin_routes import admin_bp
+from routes.auth_routes import auth_bp
+from services.forecast_log import save_forecast_quietly
+from services.models import db
 
 
 def load_env_file():
@@ -108,9 +108,9 @@ def create_app():
                 "/api/auth/*": "Accounts, sessions, email confirmation, and password reset",
             },
             "default_benchmark": "AAPL",
-            "supported_models": ["LSTM (Keras)", "Ridge Regression", "XGBoost / GradientBoosting", "ARIMA", "TimesFM 3.0"],
+            "supported_models": ["TimesFM 3.0", "LSTM (Keras)", "ARIMA"],
             "notes": [
-                "TimesFM is configuration metadata and is not part of the published blend.",
+                "Ensemble weights: TimesFM 3.0 (40%), LSTM (35%), ARIMA (25%).",
                 "Confidence is heuristic, not a calibrated probability.",
                 "history rows are reconstructed illustrations unless record_kind is stored_forecast.",
             ],

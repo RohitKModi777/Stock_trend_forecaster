@@ -9,8 +9,7 @@ from functools import wraps
 from flask import current_app, jsonify, request
 from werkzeug.security import check_password_hash, generate_password_hash
 
-from extensions import db
-from models import AuthSession, User, utcnow
+from services.models import AuthSession, User, db, utcnow
 
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 TICKER_RE = re.compile(r"^[A-Z0-9][A-Z0-9.\-]{0,19}$")

@@ -2,11 +2,10 @@ from datetime import timedelta
 
 from flask import Blueprint, current_app, jsonify, request
 
-from emailer import password_changed_message, reset_message, send_email, verification_message, welcome_message
-from extensions import db
-from mongo_db import upsert_user, upsert_session, upsert_email_token, upsert_reset_token
-from models import EmailVerificationToken, PasswordResetToken, User, UserPreference, utcnow
-from security import (
+from services.emailer import password_changed_message, reset_message, send_email, verification_message, welcome_message
+from services.models import AuthSession, EmailVerificationToken, PasswordResetToken, User, UserPreference, db, utcnow
+from services.mongo_db import upsert_user, upsert_session, upsert_email_token, upsert_reset_token
+from services.security import (
     clear_session_cookie,
     csrf_ok,
     hash_password,
@@ -134,8 +133,6 @@ def login():
     db.session.commit()
     # Mirror updated user + new session to MongoDB
     upsert_user(user)
-    from models import AuthSession
-    from security import hash_token
     new_session = AuthSession.query.filter_by(token_hash=hash_token(raw)).first()
     if new_session:
         upsert_session(new_session)

@@ -1,5 +1,9 @@
 import os
+import sys
 import tempfile
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 _dir = tempfile.mkdtemp(prefix="stocktrend-test-")
 os.environ["DATABASE_URL"] = "sqlite:///" + os.path.join(_dir, "test.db").replace("\\", "/")
@@ -12,7 +16,7 @@ os.environ["COOKIE_SECURE"] = "0"
 import pytest
 
 from app import app
-from extensions import db
+from services.models import db
 
 
 @pytest.fixture(autouse=True)

@@ -1,16 +1,15 @@
 from flask import Blueprint, jsonify, request
 
-from auth_routes import _frontend, _issue_verification
-from data_loader import fetch_stock_data
-from emailer import send_email, verification_message
-from extensions import db
-from models import ForecastRecord, User, UserPreference, WatchlistItem, utcnow
-from mongo_db import (
+from ml.data_loader import fetch_stock_data
+from routes.auth_routes import _frontend, _issue_verification
+from services.emailer import send_email, verification_message
+from services.models import ForecastRecord, User, UserPreference, WatchlistItem, db, utcnow
+from services.mongo_db import (
     save_user_forecast, get_saved_forecasts, delete_saved_forecast,
     delete_all_saved_forecasts, mongo_available,
     add_watchlist_mongo, remove_watchlist_mongo, list_watchlist_mongo,
 )
-from security import require_user, validate_email, validate_name, validate_ticker, verify_password
+from services.security import public_user, require_user, validate_email, validate_name, validate_ticker, verify_password
 
 account_bp = Blueprint("account", __name__)
 
@@ -83,7 +82,6 @@ def update_preferences():
         prefs.notify_product = bool(body.get("notify_product"))
     prefs.updated_at = utcnow()
     db.session.commit()
-    from security import public_user
     return jsonify({"ok": True, "user": public_user(request.user)})
 
 
@@ -99,7 +97,6 @@ def update_account():
     request.user.full_name = name
     request.user.updated_at = utcnow()
     db.session.commit()
-    from security import public_user
     return jsonify({"ok": True, "user": public_user(request.user)})
 
 

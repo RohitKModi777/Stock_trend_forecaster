@@ -7,8 +7,8 @@ formatted for OverviewPage, PredictionsPage, and mobile terminal components.
 from datetime import datetime, timedelta
 import numpy as np
 import pandas as pd
-from data_loader import fetch_stock_data, get_stock_summary, get_asset_profile
-from model_selector import compute_all_predictions, compute_multi_day_predictions
+from ml.data_loader import fetch_stock_data, get_stock_summary, get_asset_profile
+from ml.model_selector import compute_all_predictions, compute_multi_day_predictions
 
 
 def generate_market_drivers(ticker: str, pct_change: float) -> list:

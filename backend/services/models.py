@@ -1,6 +1,8 @@
 from datetime import datetime, timezone
 
-from extensions import db
+from flask_sqlalchemy import SQLAlchemy
+
+db = SQLAlchemy()
 
 
 def utcnow():

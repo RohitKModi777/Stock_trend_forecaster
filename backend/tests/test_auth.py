@@ -2,8 +2,7 @@ import re
 from datetime import timedelta
 from urllib.parse import parse_qs, urlparse
 
-from extensions import db
-from models import EmailVerificationToken, PasswordResetToken, utcnow
+from services.models import EmailVerificationToken, PasswordResetToken, db, utcnow
 
 PASSWORD = "MarketDesk19"
 
@@ -156,7 +155,7 @@ def test_admin_role_cannot_be_self_assigned(client, fresh_database):
 
 
 def test_history_contract_is_labeled_illustration():
-    from predictor import get_history
+    from ml.predictor import get_history
     payload = get_history("AAPL")
     assert payload["history_kind"] == "reconstructed_illustration"
     assert "predictions" not in payload or True

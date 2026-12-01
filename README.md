@@ -34,13 +34,7 @@ npm run dev
 
 Open http://localhost:3000. The app proxies `/backend` to http://127.0.0.1:8000 and keeps the session cookie on the site origin.
 
-Apply schema changes with:
-
-```bash
-alembic upgrade head
-```
-
-The API also creates missing tables on startup for local SQLite.
+The API creates missing database tables automatically on startup for SQLite and configured SQL stores.
 
 Tests:
 
@@ -53,7 +47,6 @@ python -m pytest tests -q
 - Set `APP_ENV=production`, a long `SECRET_KEY`, and `COOKIE_SECURE=1` behind HTTPS.
 - Point `DATABASE_URL` at PostgreSQL, for example `postgresql+psycopg2://user:pass@host:5432/stocktrend`.
 - Set `FRONTEND_URL` and `CORS_ORIGINS` to the public site origin.
-- Run `alembic upgrade head` before serving traffic.
 - Serve Flask with the existing Gunicorn command in `Procfile` or `Dockerfile`.
 - Serve the Next.js app with `npm run build` and `npm run start`. Set `API_URL` to the private address of the API so the proxy can reach it.
 - Do not commit `.env`.

@@ -7,9 +7,8 @@ import os
 import sys
 
 from app import app
-from extensions import db
-from models import User, UserPreference
-from security import hash_password, validate_email, validate_name, validate_password
+from services.models import User, UserPreference, db
+from services.security import hash_password, validate_email, validate_name, validate_password
 
 
 def create_admin():

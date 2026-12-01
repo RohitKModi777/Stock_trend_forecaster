@@ -11,7 +11,7 @@ import numpy as np
 import pandas as pd
 
 # Model paths
-MODELS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "models")
+MODELS_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "models")
 LSTM_MODEL_PATH = os.path.join(MODELS_DIR, "lstm_model.keras")
 LSTM_SCALER_PATH = os.path.join(MODELS_DIR, "lstm_scaler.pkl")
 ARIMA_MODEL_PATH = os.path.join(MODELS_DIR, "arima_model.pkl")

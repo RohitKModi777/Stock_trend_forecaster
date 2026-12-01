@@ -243,7 +243,7 @@ def sync_all_sqlite_users() -> int:
     if database is None:
         return 0
     try:
-        from models import User
+        from services.models import User
         users = User.query.all()
         count = 0
         for u in users:
