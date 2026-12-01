@@ -44,11 +44,16 @@ def _ensure_indexes(database) -> None:
             else:
                 log.debug("Index creation note: %s", exc)
 
+    # Drop legacy u_sqlite_id unique index if present so native MongoDB inserts never collide
+    try:
+        if "u_sqlite_id" in database.users.index_information():
+            database.users.drop_index("u_sqlite_id")
+    except Exception:
+        pass
+
     # Auth collections
     safe_index(database.users,                  [("email",        1)], unique=True, name="u_email")
-    safe_index(database.users,                  [("sqlite_id",    1)], unique=True, name="u_sqlite_id")
     safe_index(database.sessions,               [("token_hash",   1)], unique=True, name="s_token")
-    safe_index(database.sessions,               [("sqlite_id",    1)],              name="s_sqlite_id")
     safe_index(database.sessions,               [("user_id",      1)],              name="s_user")
     safe_index(database.sessions,               [("expires_at",   1)],              name="s_expires")
     safe_index(database.email_tokens,           [("token_hash",   1)], unique=True, name="et_token")
@@ -67,12 +72,21 @@ def _ensure_indexes(database) -> None:
 def _connect():
     global _client, _db, _connected
 
-    if _connected and _db is not None:
-        return _db
-
     uri = os.environ.get("MONGO_URI", "").strip()
+    db_name = os.environ.get("MONGO_DB", "stocktrend").strip() or "stocktrend"
+    try:
+        from flask import current_app, has_app_context
+        if has_app_context():
+            uri = (current_app.config.get("MONGO_URI") or "").strip()
+            db_name = (current_app.config.get("MONGO_DB") or db_name).strip()
+    except Exception:
+        pass
+
     if not uri:
         return None
+
+    if _connected and _db is not None:
+        return _db
 
     try:
         from pymongo import MongoClient
@@ -87,7 +101,6 @@ def _connect():
         )
         client.admin.command("ping")
 
-        db_name  = os.environ.get("MONGO_DB", "stocktrend").strip()
         database = client[db_name]
 
         # Drop the leftover diagnostic collection if it exists

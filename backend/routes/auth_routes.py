@@ -2,9 +2,15 @@ from datetime import timedelta
 
 from flask import Blueprint, current_app, jsonify, request
 
-from services.emailer import password_changed_message, reset_message, send_email, verification_message, welcome_message
-from services.models import AuthSession, EmailVerificationToken, PasswordResetToken, User, UserPreference, db, utcnow
-from services.mongo_db import upsert_user, upsert_session, upsert_email_token, upsert_reset_token
+from services import store
+from services.emailer import (
+    password_changed_message,
+    reset_message,
+    send_email,
+    verification_message,
+    welcome_message,
+)
+from services.models import utcnow
 from services.security import (
     clear_session_cookie,
     csrf_ok,
@@ -34,19 +40,15 @@ def _frontend(path: str) -> str:
     return current_app.config["FRONTEND_URL"].rstrip("/") + path
 
 
-def _issue_verification(user: User, purpose: str = "verify", new_email: str | None = None) -> str:
-    EmailVerificationToken.query.filter_by(user_id=user.id, purpose=purpose, used_at=None).update(
-        {"used_at": utcnow()}
-    )
+def _issue_verification(user, purpose: str = "verify", new_email: str | None = None) -> str:
     raw = new_token()
-    hours = 24
-    db.session.add(EmailVerificationToken(
+    store.issue_email_token(
         user_id=user.id,
         token_hash=hash_token(raw),
         purpose=purpose,
         new_email=new_email,
-        expires_at=utcnow() + timedelta(hours=hours),
-    ))
+        expires_at=utcnow() + timedelta(hours=24),
+    )
     return raw
 
 
@@ -79,20 +81,16 @@ def register():
         return jsonify({"ok": False, "error": problem}), 400
     if not body.get("accept_terms"):
         return jsonify({"ok": False, "error": "Accept the terms to create an account."}), 400
-    if User.query.filter_by(email=email).first():
+    if store.find_user_by_email(email):
         return jsonify({"ok": False, "error": "An account with that email already exists."}), 409
 
-    user = User(full_name=name, email=email, password_hash=hash_password(password), role="USER")
-    db.session.add(user)
-    db.session.flush()
-    db.session.add(UserPreference(user_id=user.id))
+    user = store.create_user(
+        full_name=name,
+        email=email,
+        password_hash=hash_password(password),
+        role="USER",
+    )
     raw = _issue_verification(user)
-    db.session.commit()
-    # Mirror to MongoDB
-    upsert_user(user)
-    tok_row = EmailVerificationToken.query.filter_by(token_hash=hash_token(raw)).first()
-    if tok_row:
-        upsert_email_token(tok_row)
     try:
         subject, text, html = verification_message(user.full_name, _frontend(f"/verify-email?token={raw}"))
         send_email(user.email, subject, text, html)
@@ -118,8 +116,8 @@ def login():
     body = request.get_json(silent=True) or {}
     email = validate_email(body.get("email", ""))
     password = body.get("password", "")
-    user = User.query.filter_by(email=email).first() if email else None
-    if user is None or not verify_password(password, user.password_hash):
+    user = store.find_user_by_email(email) if email else None
+    if user is None or not user.password_hash or not verify_password(password, user.password_hash):
         return jsonify({"ok": False, "error": "Email or password is incorrect.", "code": "INVALID_CREDENTIALS"}), 401
     if not user.is_active:
         return jsonify({"ok": False, "error": "This account is disabled.", "code": "DISABLED"}), 403
@@ -131,14 +129,7 @@ def login():
         }), 403
     remember = bool(body.get("remember"))
     raw, max_age = issue_session(user, remember)
-    user.last_login = utcnow()
-    user.updated_at = utcnow()
-    db.session.commit()
-    # Mirror updated user + new session to MongoDB
-    upsert_user(user)
-    new_session = AuthSession.query.filter_by(token_hash=hash_token(raw)).first()
-    if new_session:
-        upsert_session(new_session)
+    user = store.update_user(user.id, fields={"last_login": utcnow()})
     response = jsonify({"ok": True, "user": public_user(user)})
     set_session_cookie(response, raw, max_age)
     set_csrf_cookie(response)
@@ -148,10 +139,7 @@ def login():
 @auth_bp.post("/logout")
 @require_user()
 def logout():
-    request.auth_session.revoked_at = utcnow()
-    db.session.commit()
-    # Mirror revoked session to MongoDB
-    upsert_session(request.auth_session)
+    store.revoke_session(request.auth_session.id)
     response = jsonify({"ok": True})
     clear_session_cookie(response)
     return response
@@ -172,8 +160,7 @@ def me():
 def refresh():
     session = request.auth_session
     hours = 24 * 14 if session.remember else 12
-    session.expires_at = utcnow() + timedelta(hours=hours)
-    db.session.commit()
+    store.extend_session(session.id, utcnow() + timedelta(hours=hours))
     response = jsonify({"ok": True, "user": public_user(request.user)})
     set_session_cookie(response, request.cookies.get("st_session"), hours * 3600)
     return response
@@ -188,25 +175,19 @@ def verify_email():
     token = ((request.get_json(silent=True) or {}).get("token") or "").strip()
     if not token:
         return jsonify({"ok": False, "error": "This confirmation link is missing.", "code": "INVALID_TOKEN"}), 400
-    row = EmailVerificationToken.query.filter_by(token_hash=hash_token(token)).first()
+    row = store.find_email_token(hash_token(token))
     if row is None or row.used_at is not None or row.expires_at < utcnow():
         return jsonify({"ok": False, "error": "This confirmation link is invalid or expired.", "code": "INVALID_TOKEN"}), 400
-    user = db.session.get(User, row.user_id)
+    user = store.find_user_by_id(row.user_id)
     if user is None or not user.is_active:
         return jsonify({"ok": False, "error": "This confirmation link is invalid or expired.", "code": "INVALID_TOKEN"}), 400
     if row.purpose == "email_change" and row.new_email:
-        if User.query.filter(User.email == row.new_email, User.id != user.id).first():
+        if store.find_user_by_email_excluding(row.new_email, user.id):
             return jsonify({"ok": False, "error": "That email is already in use."}), 409
-        user.email = row.new_email
-        user.pending_email = None
+        user = store.update_user(user.id, fields={"email": row.new_email, "pending_email": None})
     else:
-        user.is_verified = True
-    row.used_at = utcnow()
-    user.updated_at = utcnow()
-    db.session.commit()
-    # Mirror verified user + used token to MongoDB
-    upsert_user(user)
-    upsert_email_token(row)
+        user = store.update_user(user.id, fields={"is_verified": True})
+    store.mark_email_token_used(row.id)
     try:
         if row.purpose == "verify" and user.preferences and user.preferences.notify_product:
             subject, text, html = welcome_message(user.full_name)
@@ -224,13 +205,9 @@ def resend_verification():
         return too_many()
     email = validate_email((request.get_json(silent=True) or {}).get("email", ""))
     message = "If an unverified account exists for that email, a new link is on its way."
-    user = User.query.filter_by(email=email).first() if email else None
+    user = store.find_user_by_email(email) if email else None
     if user and user.is_active and not user.is_verified:
         raw = _issue_verification(user)
-        db.session.commit()
-        tok_row = EmailVerificationToken.query.filter_by(token_hash=hash_token(raw)).first()
-        if tok_row:
-            upsert_email_token(tok_row)
         try:
             subject, text, html = verification_message(user.full_name, _frontend(f"/verify-email?token={raw}"))
             send_email(user.email, subject, text, html)
@@ -247,19 +224,14 @@ def forgot_password():
         return too_many()
     email = validate_email((request.get_json(silent=True) or {}).get("email", ""))
     message = "If an account exists for that email, a reset link is on its way."
-    user = User.query.filter_by(email=email).first() if email else None
+    user = store.find_user_by_email(email) if email else None
     if user and user.is_active:
-        PasswordResetToken.query.filter_by(user_id=user.id, used_at=None).update({"used_at": utcnow()})
         raw = new_token()
-        prt = PasswordResetToken(
+        store.issue_reset_token(
             user_id=user.id,
             token_hash=hash_token(raw),
             expires_at=utcnow() + timedelta(minutes=30),
         )
-        db.session.add(prt)
-        db.session.commit()
-        # Mirror reset token to MongoDB
-        upsert_reset_token(prt)
         try:
             subject, text, html = reset_message(user.full_name, _frontend(f"/reset-password?token={raw}"))
             send_email(user.email, subject, text, html)
@@ -282,20 +254,15 @@ def reset_password():
     problem = validate_password(password)
     if problem:
         return jsonify({"ok": False, "error": problem}), 400
-    row = PasswordResetToken.query.filter_by(token_hash=hash_token(token)).first() if token else None
+    row = store.find_reset_token(hash_token(token)) if token else None
     if row is None or row.used_at is not None or row.expires_at < utcnow():
         return jsonify({"ok": False, "error": "This reset link is invalid or expired.", "code": "INVALID_TOKEN"}), 400
-    user = db.session.get(User, row.user_id)
+    user = store.find_user_by_id(row.user_id)
     if user is None or not user.is_active:
         return jsonify({"ok": False, "error": "This reset link is invalid or expired.", "code": "INVALID_TOKEN"}), 400
-    user.password_hash = hash_password(password)
-    user.updated_at = utcnow()
-    row.used_at = utcnow()
+    user = store.update_user(user.id, fields={"password_hash": hash_password(password)})
+    store.mark_reset_token_used(row.id)
     revoke_all_sessions(user.id)
-    db.session.commit()
-    # Mirror updated user + used reset token to MongoDB
-    upsert_user(user)
-    upsert_reset_token(row)
     try:
         subject, text, html = password_changed_message(user.full_name)
         send_email(user.email, subject, text, html)
@@ -317,15 +284,11 @@ def change_password():
     problem = validate_password(password)
     if problem:
         return jsonify({"ok": False, "error": problem}), 400
-    request.user.password_hash = hash_password(password)
-    request.user.updated_at = utcnow()
-    revoke_all_sessions(request.user.id, except_session_id=request.auth_session.id)
-    db.session.commit()
-    # Mirror updated user to MongoDB
-    upsert_user(request.user)
+    user = store.update_user(request.user.id, fields={"password_hash": hash_password(password)})
+    revoke_all_sessions(user.id, except_session_id=request.auth_session.id)
     try:
-        subject, text, html = password_changed_message(request.user.full_name)
-        send_email(request.user.email, subject, text, html)
+        subject, text, html = password_changed_message(user.full_name)
+        send_email(user.email, subject, text, html)
     except Exception:
         current_app.logger.exception("Password-changed email failed")
     return jsonify({"ok": True, "message": "Password updated."})

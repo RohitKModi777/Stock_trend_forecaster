@@ -9,7 +9,8 @@ from functools import wraps
 from flask import current_app, jsonify, request
 from werkzeug.security import check_password_hash, generate_password_hash
 
-from services.models import AuthSession, User, db, utcnow
+from services.models import utcnow
+from services import store
 
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 TICKER_RE = re.compile(r"^[A-Z0-9][A-Z0-9.\-]{0,19}$")
@@ -64,7 +65,7 @@ def validate_ticker(ticker: str) -> str | None:
     return cleaned
 
 
-def public_user(user: User) -> dict:
+def public_user(user) -> dict:
     prefs = user.preferences
     return {
         "id": user.id,
@@ -151,10 +152,10 @@ def load_session():
     raw = request.cookies.get(SESSION_COOKIE)
     if not raw:
         return None, None
-    session = AuthSession.query.filter_by(token_hash=hash_token(raw), revoked_at=None).first()
+    session = store.find_active_session(hash_token(raw))
     if session is None or session.expires_at < utcnow():
         return None, None
-    user = db.session.get(User, session.user_id)
+    user = store.find_user_by_id(session.user_id)
     if user is None or not user.is_active:
         return None, None
     return user, session
@@ -185,22 +186,18 @@ def optional_user():
     return user
 
 
-def issue_session(user: User, remember: bool) -> tuple[str, int]:
+def issue_session(user, remember: bool) -> tuple[str, int]:
     raw = new_token()
     hours = 24 * 14 if remember else 12
     max_age = hours * 3600
-    db.session.add(AuthSession(
+    store.create_session(
         user_id=user.id,
         token_hash=hash_token(raw),
         expires_at=utcnow() + timedelta(seconds=max_age),
         remember=remember,
-    ))
+    )
     return raw, max_age
 
 
-def revoke_all_sessions(user_id: int, except_session_id: int | None = None):
-    query = AuthSession.query.filter_by(user_id=user_id, revoked_at=None)
-    if except_session_id is not None:
-        query = query.filter(AuthSession.id != except_session_id)
-    for session in query.all():
-        session.revoked_at = utcnow()
+def revoke_all_sessions(user_id, except_session_id=None):
+    store.revoke_all_user_sessions(user_id, except_session_id=except_session_id)

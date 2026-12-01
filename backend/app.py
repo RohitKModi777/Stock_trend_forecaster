@@ -41,12 +41,18 @@ def create_app():
         if env == "production":
             raise RuntimeError("SECRET_KEY is required when APP_ENV=production")
         secret = "dev-only-change-me"
-    default_db = Path(__file__).resolve().parent / "var" / "stocktrend.db"
-    default_db.parent.mkdir(exist_ok=True)
-    database_url = os.environ.get("DATABASE_URL", f"sqlite:///{default_db.as_posix()}")
+    mongo_uri = os.environ.get("MONGO_URI", "").strip()
+    mongo_db = os.environ.get("MONGO_DB", "stocktrend").strip() or "stocktrend"
+    env_db_url = os.environ.get("DATABASE_URL", "").strip()
+    if mongo_uri and not env_db_url.startswith("postgres"):
+        database_url = "sqlite:///:memory:"
+    else:
+        default_db = Path(__file__).resolve().parent / "var" / "stocktrend.db"
+        default_db.parent.mkdir(exist_ok=True)
+        database_url = env_db_url or f"sqlite:///{default_db.as_posix()}"
     if database_url.startswith("postgres://"):
         database_url = "postgresql://" + database_url[len("postgres://"):]
-    if database_url.startswith("sqlite:///") and not database_url.startswith("sqlite:////"):
+    if database_url.startswith("sqlite:///") and not database_url.startswith("sqlite:////") and database_url != "sqlite:///:memory:":
         raw_db_path = database_url[len("sqlite:///"):]
         if not (len(raw_db_path) > 2 and raw_db_path[1] == ":"):
             resolved_db = (Path(__file__).resolve().parent / raw_db_path).resolve()
@@ -79,6 +85,8 @@ def create_app():
         BREVO_API_KEY=brevo_key,
         RESEND_API_KEY=resend_key,
         APPS_SCRIPT_MAIL_URL=apps_script_url,
+        MONGO_URI=mongo_uri,
+        MONGO_DB=mongo_db,
         SMTP_HOST=os.environ.get("SMTP_HOST", ""),
         SMTP_PORT=int(os.environ.get("SMTP_PORT", "587")),
         SMTP_USERNAME=os.environ.get("SMTP_USERNAME", ""),
@@ -199,7 +207,11 @@ def create_app():
             }), 500
 
     with app.app_context():
-        db.create_all()
+        if mongo_uri:
+            from services.mongo_db import get_db
+            get_db()
+        else:
+            db.create_all()
         app.extensions.setdefault("mail_outbox", [])
         app.extensions.setdefault("rate_limits", {})
 

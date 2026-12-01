@@ -7,7 +7,7 @@ import os
 import sys
 
 from app import app
-from services.models import User, UserPreference, db
+from services import store
 from services.security import hash_password, validate_email, validate_name, validate_password
 
 
@@ -21,9 +21,9 @@ def create_admin():
     if problem:
         raise SystemExit(problem)
     with app.app_context():
-        user = User.query.filter_by(email=email).first()
+        user = store.find_user_by_email(email)
         if user is None:
-            user = User(
+            store.create_user(
                 full_name=name,
                 email=email,
                 password_hash=hash_password(password),
@@ -31,16 +31,17 @@ def create_admin():
                 is_verified=True,
                 is_active=True,
             )
-            db.session.add(user)
-            db.session.flush()
-            db.session.add(UserPreference(user_id=user.id))
         else:
-            user.full_name = name
-            user.password_hash = hash_password(password)
-            user.role = "ADMIN"
-            user.is_verified = True
-            user.is_active = True
-        db.session.commit()
+            store.update_user(
+                user.id,
+                fields={
+                    "full_name": name,
+                    "password_hash": hash_password(password),
+                    "role": "ADMIN",
+                    "is_verified": True,
+                    "is_active": True,
+                },
+            )
         print(f"Administrator ready: {email}")
 
 

@@ -45,7 +45,7 @@ python -m pytest tests -q
 ## Production notes
 
 - Set `APP_ENV=production`, a long `SECRET_KEY`, and `COOKIE_SECURE=1` behind HTTPS.
-- Point `DATABASE_URL` at PostgreSQL, for example `postgresql+psycopg2://user:pass@host:5432/stocktrend`.
+- Set `MONGO_URI` and `MONGO_DB` to persist all users, sessions, tokens, watchlists, and forecasts in MongoDB (no SQL database required), or point `DATABASE_URL` at PostgreSQL.
 - Set `FRONTEND_URL` and `CORS_ORIGINS` to the public site origin.
 - Serve Flask with the existing Gunicorn command in `Dockerfile`.
 - Serve the Next.js app with `npm run build` and `npm run start`. Set `API_URL` to the private address of the API so the proxy can reach it.

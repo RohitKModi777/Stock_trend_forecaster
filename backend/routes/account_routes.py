@@ -2,29 +2,21 @@ from flask import Blueprint, jsonify, request
 
 from ml.data_loader import fetch_stock_data
 from routes.auth_routes import _frontend, _issue_verification
+from services import store
 from services.emailer import send_email, verification_message
-from services.models import ForecastRecord, User, UserPreference, WatchlistItem, db, utcnow
 from services.mongo_db import (
     save_user_forecast, get_saved_forecasts, delete_saved_forecast,
     delete_all_saved_forecasts, mongo_available,
-    add_watchlist_mongo, remove_watchlist_by_ticker_mongo, upsert_user,
 )
 from services.security import public_user, require_user, validate_email, validate_name, validate_ticker, verify_password
 
 account_bp = Blueprint("account", __name__)
 
 
-def _prefs(user) -> UserPreference:
-    if user.preferences is None:
-        user.preferences = UserPreference(user_id=user.id)
-        db.session.add(user.preferences)
-    return user.preferences
-
-
 @account_bp.get("/watchlist")
 @require_user()
 def list_watchlist():
-    rows = WatchlistItem.query.filter_by(user_id=request.user.id).order_by(WatchlistItem.created_at.desc()).all()
+    rows = store.list_watchlist(request.user.id)
     return jsonify({
         "ok": True,
         "items": [
@@ -40,26 +32,15 @@ def add_watchlist():
     ticker = validate_ticker((request.get_json(silent=True) or {}).get("ticker", ""))
     if not ticker:
         return jsonify({"ok": False, "error": "Enter a valid symbol."}), 400
-    existing = WatchlistItem.query.filter_by(user_id=request.user.id, ticker=ticker).first()
-    if existing:
-        return jsonify({"ok": True, "item": {"id": existing.id, "ticker": existing.ticker}}), 200
-    row = WatchlistItem(user_id=request.user.id, ticker=ticker)
-    db.session.add(row)
-    db.session.commit()
-    add_watchlist_mongo(request.user.id, ticker)
-    return jsonify({"ok": True, "item": {"id": row.id, "ticker": row.ticker}}), 201
+    row, created = store.add_watchlist(request.user.id, ticker)
+    return jsonify({"ok": True, "item": {"id": row.id, "ticker": row.ticker}}), 201 if created else 200
 
 
-@account_bp.delete("/watchlist/<int:item_id>")
+@account_bp.delete("/watchlist/<item_id>")
 @require_user()
-def delete_watchlist(item_id: int):
-    row = db.session.get(WatchlistItem, item_id)
-    if row is None or row.user_id != request.user.id:
+def delete_watchlist(item_id: str):
+    if not store.delete_watchlist(request.user.id, item_id):
         return jsonify({"ok": False, "error": "That watchlist entry was not found.", "code": "NOT_FOUND"}), 404
-    ticker = row.ticker
-    db.session.delete(row)
-    db.session.commit()
-    remove_watchlist_by_ticker_mongo(request.user.id, ticker)
     return jsonify({"ok": True})
 
 
@@ -67,7 +48,7 @@ def delete_watchlist(item_id: int):
 @require_user()
 def update_preferences():
     body = request.get_json(silent=True) or {}
-    prefs = _prefs(request.user)
+    prefs = request.user.preferences
     theme = body.get("theme", prefs.theme)
     if theme not in {"dark", "light"}:
         return jsonify({"ok": False, "error": "Theme must be dark or light."}), 400
@@ -78,15 +59,15 @@ def update_preferences():
     currency = (body.get("preferred_currency") or prefs.preferred_currency or "USD").upper()
     if currency not in {"USD", "INR"}:
         return jsonify({"ok": False, "error": "Preferred currency must be USD or INR."}), 400
-    prefs.theme = theme
-    prefs.default_ticker = cleaned
-    prefs.preferred_currency = currency
+    pref_updates = {
+        "theme": theme,
+        "default_ticker": cleaned,
+        "preferred_currency": currency,
+    }
     if "notify_product" in body:
-        prefs.notify_product = bool(body.get("notify_product"))
-    prefs.updated_at = utcnow()
-    db.session.commit()
-    upsert_user(request.user)
-    return jsonify({"ok": True, "user": public_user(request.user)})
+        pref_updates["notify_product"] = bool(body.get("notify_product"))
+    user = store.update_user(request.user.id, prefs_fields=pref_updates)
+    return jsonify({"ok": True, "user": public_user(user)})
 
 
 @account_bp.patch("/account")
@@ -98,11 +79,8 @@ def update_account():
     name = validate_name(body.get("full_name", request.user.full_name))
     if not name:
         return jsonify({"ok": False, "error": "Enter your full name."}), 400
-    request.user.full_name = name
-    request.user.updated_at = utcnow()
-    db.session.commit()
-    upsert_user(request.user)
-    return jsonify({"ok": True, "user": public_user(request.user)})
+    user = store.update_user(request.user.id, fields={"full_name": name})
+    return jsonify({"ok": True, "user": public_user(user)})
 
 
 @account_bp.post("/account/email")
@@ -116,12 +94,11 @@ def change_email():
         return jsonify({"ok": False, "error": "The current password is incorrect."}), 400
     if email == request.user.email:
         return jsonify({"ok": False, "error": "That is already your email."}), 400
-    if User.query.filter(User.email == email, User.id != request.user.id).first():
+    if store.find_user_by_email_excluding(email, request.user.id):
         return jsonify({"ok": False, "error": "An account with that email already exists."}), 409
-    request.user.pending_email = email
-    raw = _issue_verification(request.user, purpose="email_change", new_email=email)
-    db.session.commit()
-    subject, text, html = verification_message(request.user.full_name, _frontend(f"/verify-email?token={raw}"))
+    user = store.update_user(request.user.id, fields={"pending_email": email})
+    raw = _issue_verification(user, purpose="email_change", new_email=email)
+    subject, text, html = verification_message(user.full_name, _frontend(f"/verify-email?token={raw}"))
     send_email(email, subject, text, html)
     return jsonify({"ok": True, "message": "Confirm the new address from the email we sent."})
 
@@ -130,10 +107,7 @@ def change_email():
 @require_user()
 def list_forecasts():
     ticker = validate_ticker(request.args.get("ticker", "")) if request.args.get("ticker") else None
-    query = ForecastRecord.query.filter_by(user_id=request.user.id)
-    if ticker:
-        query = query.filter_by(ticker=ticker)
-    rows = query.order_by(ForecastRecord.created_at.desc()).limit(40).all()
+    rows = store.list_forecast_records(request.user.id, ticker=ticker, limit=40)
     closes = {}
     items = []
     for row in rows:
