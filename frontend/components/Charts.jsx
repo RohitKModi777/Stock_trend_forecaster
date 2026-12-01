@@ -243,7 +243,10 @@ export function CandlestickChart({ series, currency }) {
       {hover && (
         <div
           className="chart-tip candle-tip"
-          style={{ left: `${((hover.x - pad.l) / innerW) * 100}%`, top: `${((hover.y - pad.t) / innerH) * 50}%` }}
+          style={{
+            left: `${((hover.x) / width) * 100}%`,
+            top:  `${((hover.y) / height) * 100}%`,
+          }}
         >
           <strong>{hover.c.date}</strong>
           <span>O {money(currency, hover.c.open)}</span>

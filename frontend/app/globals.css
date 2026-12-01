@@ -873,18 +873,20 @@ a.btn-primary:hover {
 
 .chart-frame {
   position: relative;
+  overflow: visible;    /* tips must escape the frame */
 }
 
 .chart-frame svg {
   width: 100%;
   height: auto;
   display: block;
+  overflow: hidden;     /* clip anything drawn outside the SVG viewBox */
 }
 
 .chart-tip {
   position: absolute;
-  z-index: 2;
-  transform: translate(-50%, -130%);
+  z-index: 10;
+  transform: translate(-50%, calc(-100% - 10px));
   background: #1c1915;
   color: #f6f3ec;
   border-radius: 8px;
@@ -892,6 +894,7 @@ a.btn-primary:hover {
   font-size: 0.78rem;
   pointer-events: none;
   white-space: nowrap;
+  box-shadow: 0 4px 12px rgba(0,0,0,0.4);
 }
 
 .legend {
@@ -2260,6 +2263,9 @@ a.btn-primary:hover {
   padding: 8px 10px;
   font-size: 0.75rem;
   min-width: 110px;
+  box-shadow: 0 4px 12px rgba(0,0,0,0.4);
+  /* Override the base .chart-tip transform so it stays above the candle */
+  transform: translate(-50%, calc(-100% - 10px));
 }
 
 .candle-tip strong {
