@@ -148,6 +148,21 @@ def utc_stamp() -> str:
     return datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
 
 
+def _deliver_smtp(email: EmailMessage, host: str, port: int, username: str, password: str, use_tls: bool):
+    if port == 465:
+        with smtplib.SMTP_SSL(host, port, timeout=12) as server:
+            if username:
+                server.login(username, password)
+            server.send_message(email)
+        return
+    with smtplib.SMTP(host, port, timeout=12) as server:
+        if use_tls:
+            server.starttls()
+        if username:
+            server.login(username, password)
+        server.send_message(email)
+
+
 def _send_smtp(message: dict):
     config = current_app.config
     email = EmailMessage()
@@ -158,14 +173,15 @@ def _send_smtp(message: dict):
     email.add_alternative(message["html"], subtype="html")
     host = config["SMTP_HOST"]
     port = int(config["SMTP_PORT"])
-    if config.get("SMTP_USE_TLS", True):
-        with smtplib.SMTP(host, port, timeout=20) as server:
-            server.starttls()
-            if config.get("SMTP_USERNAME"):
-                server.login(config["SMTP_USERNAME"], config["SMTP_PASSWORD"])
-            server.send_message(email)
-    else:
-        with smtplib.SMTP(host, port, timeout=20) as server:
-            if config.get("SMTP_USERNAME"):
-                server.login(config["SMTP_USERNAME"], config["SMTP_PASSWORD"])
-            server.send_message(email)
+    username = config.get("SMTP_USERNAME", "")
+    password = config.get("SMTP_PASSWORD", "")
+    use_tls = config.get("SMTP_USE_TLS", True)
+    try:
+        _deliver_smtp(email, host, port, username, password, use_tls)
+    except (OSError, TimeoutError) as exc:
+        # Render and several cloud hosts block port 587; Brevo also accepts STARTTLS on port 2525.
+        if "brevo" in host.lower() and port != 2525:
+            current_app.logger.warning("SMTP port %s failed (%s); retrying Brevo on port 2525", port, exc)
+            _deliver_smtp(email, host, 2525, username, password, True)
+            return
+        raise
