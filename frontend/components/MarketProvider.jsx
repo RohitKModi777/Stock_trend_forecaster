@@ -8,16 +8,17 @@ const MarketContext = createContext(null);
 // Auto-refresh interval — 60 s during market hours feels live without hammering the API
 const AUTO_REFRESH_MS = 60_000;
 
-export function MarketProvider({ ticker, children }) {
+export function MarketProvider({ ticker, initialDays = 1, children }) {
   const [summary, setSummary]   = useState(null);
   const [history, setHistory]   = useState(null);
   const [predict, setPredict]   = useState(null);
-  const [days, setDays]         = useState(1);
+  const [days, setDays]         = useState(initialDays);
   const [errors, setErrors]     = useState({});
   const [pending, setPending]   = useState({ summary: true, history: true, predict: true });
   const [loadedAt, setLoadedAt] = useState(null);
   const [nonce, setNonce]       = useState(0);
   const [activeTicker, setActiveTicker] = useState(ticker);
+  const [activeInitDays, setActiveInitDays] = useState(initialDays);
   // Track whether we are live-ticking so the UI can show an indicator
   const [autoRefreshing, setAutoRefreshing] = useState(false);
   const autoRefreshRef = useRef(null);
@@ -28,10 +29,14 @@ export function MarketProvider({ ticker, children }) {
     setSummary(null);
     setHistory(null);
     setPredict(null);
-    setDays(1);
+    setDays(initialDays);
+    setActiveInitDays(initialDays);
     setErrors({});
     setLoadedAt(null);
     setPending({ summary: true, history: true, predict: true });
+  } else if (activeInitDays !== initialDays) {
+    setActiveInitDays(initialDays);
+    setDays(initialDays);
   }
 
   // Main data fetch

@@ -122,7 +122,7 @@ export function OverviewView() {
                     <Link
                       key={d}
                       className="horizon-mini-pill"
-                      href={`/desk/forecast?ticker=${encodeURIComponent(ticker)}`}
+                      href={`/desk/forecast?ticker=${encodeURIComponent(ticker)}&days=${d}`}
                     >
                       {lbl}
                     </Link>
@@ -136,7 +136,7 @@ export function OverviewView() {
           ) : pending.predict ? (
             <>
               <div className="skeleton sk-block" aria-hidden="true" />
-              <p className="muted">Fitting the four-model blend on the trailing year. The first read can take a moment.</p>
+              <p className="muted">Evaluating TimesFM 3.0, LSTM, and ARIMA on the trailing year. The first read can take a moment.</p>
             </>
           ) : (
             <p className="muted">The blend did not return a forecast for this symbol.</p>

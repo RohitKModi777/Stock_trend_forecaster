@@ -76,7 +76,7 @@ export function LivePreview() {
       )}
 
       {predicting && summary && !ensemble && (
-        <p className="muted ticket-wait">Fitting the four-model blend on the trailing year…</p>
+        <p className="muted ticket-wait">Evaluating TimesFM 3.0, LSTM, and ARIMA on the trailing year…</p>
       )}
 
       <Link className="link-arrow" href="/desk?ticker=AAPL">Open Apple on the desk</Link>

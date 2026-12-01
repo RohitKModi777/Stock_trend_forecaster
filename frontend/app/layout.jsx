@@ -20,7 +20,7 @@ export const metadata = {
     template: "%s · StockTrend",
   },
   description:
-    "Next-session stock forecasts from an LSTM, gradient boosting, ridge, and ARIMA blend, with the audit trail beside the number.",
+    "Next-session and multi-day stock forecasts from a TimesFM 3.0, LSTM, and ARIMA blend, with the audit trail beside the number.",
   icons: {
     icon: "/icon.svg",
   },

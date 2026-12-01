@@ -12,6 +12,7 @@ os.environ["APP_ENV"] = "test"
 os.environ["MAIL_BACKEND"] = "memory"
 os.environ["FRONTEND_URL"] = "http://localhost:3000"
 os.environ["COOKIE_SECURE"] = "0"
+os.environ["MONGO_URI"] = ""
 
 import pytest
 

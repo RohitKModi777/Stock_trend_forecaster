@@ -13,7 +13,7 @@ export default function HomePage() {
           <a href="#method">Method</a>
           <a href="#models">Models</a>
           <a href="#coverage">Coverage</a>
-          <ThemeToggle />
+          <ThemeToggle showLabel={false} />
           <Link href="/login">Sign in</Link>
           <Link className="btn btn-primary btn-small" href="/register">Create account</Link>
         </nav>
@@ -24,7 +24,7 @@ export default function HomePage() {
           <p className="kicker">Forecasting desk</p>
           <h1>The next close, with the work shown beside it.</h1>
           <p className="lede">
-            StockTrend reads a year of daily prices, blends four models, and publishes a next-session close, a direction, and a band around that close. Every name can be checked against the sessions that already settled.
+            StockTrend reads a year of daily prices, blends three models (TimesFM 3.0, LSTM, and ARIMA), and publishes a next-session or multi-day close, a direction, and uncertainty corridors around that close. Every name can be checked against the sessions that already settled.
           </p>
           <div className="hero-actions">
             <Link className="btn btn-primary" href="/desk?ticker=AAPL">Open the desk</Link>
@@ -47,13 +47,13 @@ export default function HomePage() {
           </article>
           <article className="feature">
             <span>02</span>
-            <h3>Four separate prints</h3>
-            <p>LSTM and ARIMA read price changes. Ridge and gradient boosting read lags, moving averages, returns, and short-horizon volatility.</p>
+            <h3>Three separate prints</h3>
+            <p>Google TimesFM 3.0 projects patch-normalized multi-scale trends, LSTM captures 30-day sequence momentum, and ARIMA models autoregressive drift.</p>
           </article>
           <article className="feature">
             <span>03</span>
             <h3>One published blend</h3>
-            <p>Weights of 35, 30, 20, and 15 set the ensemble close. Direction and the 1σ and 2σ corridors are taken from that blend, not from a single model.</p>
+            <p>Weights of 40%, 35%, and 25% set the ensemble close. Direction and the 1σ and 2σ corridors are taken from that blend, not from a single model.</p>
           </article>
         </div>
       </section>
@@ -62,7 +62,7 @@ export default function HomePage() {
         <div className="section-head">
           <p className="kicker">Models</p>
           <h2>The blend the desk actually publishes.</h2>
-          <p>LSTM weights shipped with this project are the Apple benchmark. Other symbols reuse them through a price-scaled transfer. The tree models refit on the symbol in front of you.</p>
+          <p>TimesFM 3.0 acts as the zero-shot foundation anchor, LSTM weights transfer across symbols via price-ratio scaling, and ARIMA captures stationary price drift.</p>
         </div>
         <div className="weights">
           {MODEL_BLEND.map((model) => (
@@ -76,7 +76,7 @@ export default function HomePage() {
           ))}
         </div>
         <p className="footnote">
-          A TimesFM 3.0 profile is registered with the engine. It is not part of the published blend.
+          Active ensemble architecture: Google TimesFM 3.0 (40%), LSTM Neural Network (35%), and ARIMA (25%).
         </p>
       </section>
 
@@ -105,7 +105,7 @@ export default function HomePage() {
           <div className="footer-brand">
             <Mark />
             <p className="footer-tagline">
-              AI-powered next-session close forecasting. Four models, one auditable blend, full uncertainty corridors.
+              AI-powered next-session and multi-day close forecasting. Three models, one auditable blend, full uncertainty corridors.
             </p>
             <p className="footer-disclaimer">{DISCLAIMER}</p>
           </div>
@@ -136,20 +136,16 @@ export default function HomePage() {
             <p className="footer-col-title">Models</p>
             <ul className="footer-links">
               <li>
+                <span className="footer-model-dot" style={{ background: "#3ddc97" }} />
+                TimesFM 3.0 Foundation <em>40%</em>
+              </li>
+              <li>
                 <span className="footer-model-dot" style={{ background: "#9ebfff" }} />
                 LSTM Neural Network <em>35%</em>
               </li>
               <li>
                 <span className="footer-model-dot" style={{ background: "#e7c27a" }} />
                 ARIMA Autoregressive <em>25%</em>
-              </li>
-              <li>
-                <span className="footer-model-dot" style={{ background: "#3ddc97" }} />
-                TimesFM 3.0 Config <em>40%</em>
-              </li>
-              <li>
-                <span className="footer-model-dot" style={{ background: "#c8a0f8" }} />
-                Ridge · GradientBoost
               </li>
             </ul>
           </div>

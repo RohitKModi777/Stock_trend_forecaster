@@ -391,6 +391,15 @@ def remove_watchlist_mongo(user_id: int, doc_id: str) -> bool:
     return result.deleted_count == 1
 
 
+def remove_watchlist_by_ticker_mongo(user_id: int, ticker: str) -> bool:
+    """Remove a watchlist item from MongoDB by user_id and ticker."""
+    database = get_db()
+    if database is None:
+        return False
+    result = database.watchlist.delete_one({"user_id": user_id, "ticker": ticker})
+    return result.deleted_count >= 1
+
+
 def list_watchlist_mongo(user_id: int) -> list:
     database = get_db()
     if database is None:

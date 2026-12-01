@@ -90,6 +90,9 @@ def register():
     db.session.commit()
     # Mirror to MongoDB
     upsert_user(user)
+    tok_row = EmailVerificationToken.query.filter_by(token_hash=hash_token(raw)).first()
+    if tok_row:
+        upsert_email_token(tok_row)
     try:
         subject, text, html = verification_message(user.full_name, _frontend(f"/verify-email?token={raw}"))
         send_email(user.email, subject, text, html)
@@ -225,6 +228,9 @@ def resend_verification():
     if user and user.is_active and not user.is_verified:
         raw = _issue_verification(user)
         db.session.commit()
+        tok_row = EmailVerificationToken.query.filter_by(token_hash=hash_token(raw)).first()
+        if tok_row:
+            upsert_email_token(tok_row)
         try:
             subject, text, html = verification_message(user.full_name, _frontend(f"/verify-email?token={raw}"))
             send_email(user.email, subject, text, html)

@@ -43,9 +43,11 @@ export function DeskShell({ children }) {
   }
 
   const ticker = (searchParams.get("ticker") || user.preferences?.default_ticker || "AAPL").trim().toUpperCase();
+  const rawDays = Number.parseInt(searchParams.get("days") || "1", 10);
+  const initialDays = Number.isFinite(rawDays) ? Math.max(1, Math.min(30, rawDays)) : 1;
 
   return (
-    <MarketProvider ticker={ticker}>
+    <MarketProvider ticker={ticker} initialDays={initialDays}>
       <DeskFrame>{children}</DeskFrame>
     </MarketProvider>
   );

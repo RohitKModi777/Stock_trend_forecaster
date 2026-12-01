@@ -7,7 +7,7 @@ from services.models import ForecastRecord, User, UserPreference, WatchlistItem,
 from services.mongo_db import (
     save_user_forecast, get_saved_forecasts, delete_saved_forecast,
     delete_all_saved_forecasts, mongo_available,
-    add_watchlist_mongo, remove_watchlist_mongo, list_watchlist_mongo,
+    add_watchlist_mongo, remove_watchlist_by_ticker_mongo, upsert_user,
 )
 from services.security import public_user, require_user, validate_email, validate_name, validate_ticker, verify_password
 
@@ -46,6 +46,7 @@ def add_watchlist():
     row = WatchlistItem(user_id=request.user.id, ticker=ticker)
     db.session.add(row)
     db.session.commit()
+    add_watchlist_mongo(request.user.id, ticker)
     return jsonify({"ok": True, "item": {"id": row.id, "ticker": row.ticker}}), 201
 
 
@@ -55,8 +56,10 @@ def delete_watchlist(item_id: int):
     row = db.session.get(WatchlistItem, item_id)
     if row is None or row.user_id != request.user.id:
         return jsonify({"ok": False, "error": "That watchlist entry was not found.", "code": "NOT_FOUND"}), 404
+    ticker = row.ticker
     db.session.delete(row)
     db.session.commit()
+    remove_watchlist_by_ticker_mongo(request.user.id, ticker)
     return jsonify({"ok": True})
 
 
@@ -82,6 +85,7 @@ def update_preferences():
         prefs.notify_product = bool(body.get("notify_product"))
     prefs.updated_at = utcnow()
     db.session.commit()
+    upsert_user(request.user)
     return jsonify({"ok": True, "user": public_user(request.user)})
 
 
@@ -97,6 +101,7 @@ def update_account():
     request.user.full_name = name
     request.user.updated_at = utcnow()
     db.session.commit()
+    upsert_user(request.user)
     return jsonify({"ok": True, "user": public_user(request.user)})
 
 

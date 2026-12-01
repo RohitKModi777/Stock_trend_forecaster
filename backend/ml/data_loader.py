@@ -182,15 +182,15 @@ ASSET_PROFILES = {
         'high52': 1250.00,
         'low52': 600.00,
     },
-    'TATAMOTORS.NS': {
-        'fullName': 'Tata Motors Limited',
+    'TMPV.NS': {
+        'fullName': 'Tata Motors Passenger Vehicles',
         'exchange': 'NSE',
         'currency': '₹',
-        'baseClose': 795.30,
+        'baseClose': 260.85,
         'baseVolume': 14200000,
         'annualVol': 0.28,
-        'high52': 1179.00,
-        'low52': 670.00,
+        'high52': 450.00,
+        'low52': 240.00,
     },
     'ITC.NS': {
         'fullName': 'ITC Limited',

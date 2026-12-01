@@ -16,7 +16,7 @@ export const BENCHMARKS = {
   "INFY.NS": { name: "Infosys Limited", exchange: "NSE", currency: "₹", type: "Enterprise IT Services" },
   "ICICIBANK.NS": { name: "ICICI Bank Limited", exchange: "NSE", currency: "₹", type: "Commercial Banking" },
   "SBIN.NS": { name: "State Bank of India", exchange: "NSE", currency: "₹", type: "Public Sector Banking" },
-  "TATAMOTORS.NS": { name: "Tata Motors Limited", exchange: "NSE", currency: "₹", type: "Automobile & EV" },
+  "TMPV.NS": { name: "Tata Motors Passenger Vehicles", exchange: "NSE", currency: "₹", type: "Automobile & EV" },
   "ITC.NS": { name: "ITC Limited", exchange: "NSE", currency: "₹", type: "Consumer Goods / FMCG" },
   "BHARTIARTL.NS": { name: "Bharti Airtel Limited", exchange: "NSE", currency: "₹", type: "Telecommunications" },
   "WIPRO.NS": { name: "Wipro Limited", exchange: "NSE", currency: "₹", type: "Global IT Services" },
