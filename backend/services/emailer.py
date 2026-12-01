@@ -1,8 +1,10 @@
 import json
 import smtplib
 from email.message import EmailMessage
+from email.utils import parseaddr
 from pathlib import Path
 
+import requests
 from flask import current_app
 
 
@@ -71,6 +73,15 @@ def send_email(to: str, subject: str, text: str, html: str):
     if backend == "memory":
         current_app.extensions.setdefault("mail_outbox", []).append(message)
         return
+    if backend == "brevo_api":
+        _send_brevo_api(message)
+        return
+    if backend == "apps_script":
+        _send_apps_script(message)
+        return
+    if backend == "resend_api":
+        _send_resend_api(message)
+        return
     if backend == "smtp":
         _send_smtp(message)
         return
@@ -80,6 +91,56 @@ def send_email(to: str, subject: str, text: str, html: str):
     path = folder / f"{stamp}.json"
     path.write_text(json.dumps(message, indent=2), encoding="utf-8")
     current_app.logger.info("Email for %s written to %s", to, path)
+
+
+def _send_brevo_api(message: dict):
+    config = current_app.config
+    sender_name, sender_email = parseaddr(config["MAIL_FROM"])
+    payload = {
+        "sender": {"name": sender_name or "StockTrend", "email": sender_email or config["MAIL_FROM"]},
+        "to": [{"email": message["to"]}],
+        "subject": message["subject"],
+        "textContent": message["text"],
+        "htmlContent": message["html"],
+    }
+    resp = requests.post(
+        "https://api.brevo.com/v3/smtp/email",
+        headers={"api-key": config["BREVO_API_KEY"], "content-type": "application/json", "accept": "application/json"},
+        json=payload,
+        timeout=20,
+    )
+    if resp.status_code >= 400:
+        raise RuntimeError(f"Brevo API error {resp.status_code}: {resp.text}")
+
+
+def _send_resend_api(message: dict):
+    config = current_app.config
+    resp = requests.post(
+        "https://api.resend.com/emails",
+        headers={"Authorization": f"Bearer {config['RESEND_API_KEY']}", "Content-Type": "application/json"},
+        json={
+            "from": config["MAIL_FROM"],
+            "to": [message["to"]],
+            "subject": message["subject"],
+            "text": message["text"],
+            "html": message["html"],
+        },
+        timeout=20,
+    )
+    if resp.status_code >= 400:
+        raise RuntimeError(f"Resend API error {resp.status_code}: {resp.text}")
+
+
+def _send_apps_script(message: dict):
+    config = current_app.config
+    resp = requests.post(
+        config["APPS_SCRIPT_MAIL_URL"],
+        json=message,
+        timeout=20,
+        allow_redirects=True,
+    )
+    if resp.status_code >= 400:
+        raise RuntimeError(f"Apps Script mail error {resp.status_code}: {resp.text}")
 
 
 def utc_stamp() -> str:

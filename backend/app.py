@@ -50,6 +50,16 @@ def create_app():
             resolved_db = (Path(__file__).resolve().parent / raw_db_path).resolve()
             resolved_db.parent.mkdir(parents=True, exist_ok=True)
             database_url = f"sqlite:///{resolved_db.as_posix()}"
+    brevo_key = os.environ.get("BREVO_API_KEY", "").strip()
+    resend_key = os.environ.get("RESEND_API_KEY", "").strip()
+    apps_script_url = os.environ.get("APPS_SCRIPT_MAIL_URL", "").strip()
+    default_mail_backend = (
+        "brevo_api" if brevo_key
+        else "apps_script" if apps_script_url
+        else "resend_api" if resend_key
+        else "smtp" if os.environ.get("SMTP_HOST")
+        else "file"
+    )
     app.config.update(
         SECRET_KEY=secret,
         SQLALCHEMY_DATABASE_URI=database_url,
@@ -57,9 +67,12 @@ def create_app():
         FRONTEND_URL=os.environ.get("FRONTEND_URL", "http://localhost:3000"),
         COOKIE_SECURE=os.environ.get("COOKIE_SECURE", "1" if env == "production" else "0") == "1",
         TRUST_PROXY=os.environ.get("TRUST_PROXY", "0") == "1",
-        MAIL_BACKEND=os.environ.get("MAIL_BACKEND") or ("smtp" if os.environ.get("SMTP_HOST") else "file"),
+        MAIL_BACKEND=os.environ.get("MAIL_BACKEND") or default_mail_backend,
         MAIL_FROM=os.environ.get("MAIL_FROM", "StockTrend <noreply@localhost>"),
         MAIL_OUTBOX_DIR=os.environ.get("MAIL_OUTBOX_DIR", str(Path(__file__).resolve().parent / "var" / "outbox")),
+        BREVO_API_KEY=brevo_key,
+        RESEND_API_KEY=resend_key,
+        APPS_SCRIPT_MAIL_URL=apps_script_url,
         SMTP_HOST=os.environ.get("SMTP_HOST", ""),
         SMTP_PORT=int(os.environ.get("SMTP_PORT", "587")),
         SMTP_USERNAME=os.environ.get("SMTP_USERNAME", ""),
