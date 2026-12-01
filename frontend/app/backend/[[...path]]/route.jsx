@@ -1,7 +1,7 @@
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
-const DEFAULT_PROD_API = "https://stock-trend-forecaster-tzaj.onrender.com";
+const DEFAULT_PROD_API = "https://alert-generosity-production-251305f5.up.railway.app";
 
 const HOP = new Set([
   "connection",

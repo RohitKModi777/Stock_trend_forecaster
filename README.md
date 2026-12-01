@@ -9,7 +9,7 @@
 ## Live Deployment
 
 - **Frontend (Vercel):** `https://stock-trend-forecaster-nine.vercel.app`
-- **Backend (Render):** `https://stock-trend-forecaster-tzaj.onrender.com`
+- **Backend (Railway):** `https://alert-generosity-production-251305f5.up.railway.app`
 
 ---
 
@@ -187,11 +187,13 @@ npm run dev
 - **Framework Preset:** `Next.js`
 - **Output Directory:** `.next` (do not override to `dist`; configured in [frontend/vercel.json](frontend/vercel.json))
 - **Environment Variables:**
-  - `API_URL` = `https://stock-trend-forecaster-tzaj.onrender.com` (no trailing `/`)
+  - `API_URL` = `https://alert-generosity-production-251305f5.up.railway.app` (no trailing `/`; fallback in [route.jsx](frontend/app/backend/%5B%5B...path%5D%5D/route.jsx) also points here)
 
-### Backend on Render (Docker)
+### Backend on Railway (Docker)
 - **Root Directory:** `backend`
-- **Runtime:** Docker (uses [backend/Dockerfile](backend/Dockerfile))
+- **Builder / Runtime:** Dockerfile (uses [backend/Dockerfile](backend/Dockerfile))
+- **Public Networking Port:** `8000` (Gunicorn binds to `0.0.0.0:${PORT}`)
+- **Healthcheck Path:** `/health`
 - **Environment Variables:**
   - `APP_ENV` = `production`
   - `SECRET_KEY` = strong random 32+ char string
@@ -202,9 +204,10 @@ npm run dev
   - `MONGO_URI` = MongoDB Atlas connection string
   - `MONGO_DB` = `stocktrend`
   - `MAIL_FROM` = `StockTrend <you@gmail.com>`
-  - **Email on Render Free Tier:** Render blocks outbound SMTP ports `25`, `465`, and `587`. Use **`SMTP_PORT=2525`** (Brevo STARTTLS) or preferably an **HTTPS port-443** provider:
-    - `BREVO_API_KEY` (`xkeysib-...` with **Authorized IPs** deactivated in Brevo → **Security → Authorised IPs**), **or**
+  - **Email Delivery:** Cloud trial tiers often restrict outbound SMTP ports (`25`, `465`, `587`, `2525`). Prefer an **HTTPS port-443** provider:
+    - `BREVO_API_KEY` (`xkeysib-...` with **Transactional email: All** permission and **Authorized IPs** deactivated in Brevo → **Security → Authorised IPs**), **or**
     - `APPS_SCRIPT_MAIL_URL` (Google Apps Script Web App URL)
+    - *(Optional SMTP fallback: `SMTP_HOST=smtp-relay.brevo.com`, `SMTP_PORT=2525`, `SMTP_USE_TLS=1`, `SMTP_USERNAME`, `SMTP_PASSWORD`)*
 
 ---
 
@@ -212,5 +215,5 @@ npm run dev
 
 - **Brevo "Authorize IP address" emails:** In Brevo → **Security → Authorised IPs**, deactivate **Blocking unauthorized IP addresses** for both **API keys** and **SMTP keys**.
 - **Next.js `Cannot find module './XXX.js'` or `__webpack_modules__` error:** Stop `next dev`, delete `frontend/.next`, and run `npm run dev` again.
-- **Render 512 MB OOM:** Ensure `backend/requirements.txt` does **not** install `tensorflow`/`keras`/`statsmodels`, and keep `lstm_weights.npz` + `arima_cache.json` inside `backend/models/`.
+- **Low-Memory Container OOM (512 MB hosts):** Ensure `backend/requirements.txt` does **not** install `tensorflow`/`keras`/`statsmodels`, and keep `lstm_weights.npz` + `arima_cache.json` inside `backend/models/`.
 - **Do not commit secrets:** Never commit `backend/.env` or `frontend/.env`.
