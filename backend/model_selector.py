@@ -1,7 +1,6 @@
 """
 model_selector.py - Machine Learning Model Registry & Multi-Model Inference Engine
-Manages pre-trained Deep Learning (LSTM), Time-Series (ARIMA), Foundation Model Config (TimesFM),
-and dynamically calibrated Regressors (Ridge, GradientBoosting/XGBoost).
+Manages pre-trained Deep Learning (LSTM), Time-Series (ARIMA), and Foundation Model (TimesFM 3.0).
 Handles multi-asset transfer learning for cross-ticker forecasting.
 """
 
@@ -10,8 +9,6 @@ import json
 import joblib
 import numpy as np
 import pandas as pd
-from sklearn.linear_model import Ridge
-from sklearn.ensemble import GradientBoostingRegressor
 
 # Model paths
 MODELS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "models")
@@ -77,26 +74,6 @@ class ModelRegistry:
                     "horizon": 1
                 }
         return cls._timesfm_config
-
-
-def extract_features(df: pd.DataFrame):
-    """Generates lag features, rolling statistics, and momentum indicators for ML training."""
-    data = pd.DataFrame(index=df.index)
-    data['Close'] = df['Close']
-    data['Lag1'] = df['Close'].shift(1)
-    data['Lag2'] = df['Close'].shift(2)
-    data['Lag3'] = df['Close'].shift(3)
-    data['SMA5'] = df['Close'].rolling(5).mean()
-    data['SMA10'] = df['Close'].rolling(10).mean()
-    data['Return1'] = df['Close'].pct_change(1)
-    data['Return5'] = df['Close'].pct_change(5)
-    data['Vol5'] = df['Close'].rolling(5).std()
-    
-    clean_data = data.dropna()
-    feature_cols = ['Lag1', 'Lag2', 'Lag3', 'SMA5', 'SMA10', 'Return1', 'Return5', 'Vol5']
-    X = clean_data[feature_cols].values
-    y = clean_data['Close'].values
-    return X, y, clean_data, feature_cols
 
 
 def predict_timesfm(df: pd.DataFrame, ticker: str = "AAPL") -> float:
